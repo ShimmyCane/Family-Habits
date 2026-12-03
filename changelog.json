@@ -21,13 +21,6 @@
       "item": "Back up the old Allowances Supabase project (kbhlwannygavrnwbebtf), then pause or delete it. Its data is already copied and checked."
     },
     {
-      "id": "T3",
-      "priority": "medium",
-      "owner": "you",
-      "area": "Family database",
-      "item": "Decide on family_reflections. The habits app uses it, but the table doesn't exist, so weekly reflections stay on each device. Create the table, or tell Claude to remove the code that uses it."
-    },
-    {
       "id": "T4",
       "priority": "medium",
       "owner": "claude",
