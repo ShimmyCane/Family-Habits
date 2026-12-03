@@ -4,10 +4,8 @@
 --
 -- Data is NOT included. This file only describes structure and access.
 --
--- Not in the live project (defined in the older ShimmyAI copy of the habit
--- schema, but never created here): public.family_reflections. app.js still
--- queries it and the Supabase Diagnostics panel checks it; the app falls back
--- to localStorage for weekly reflections, so they are not shared between devices.
+-- public.family_reflections is defined at the end of this file (added 2026-11-09).
+-- The app falls back to localStorage if the table is unreachable.
 -- ============================================================================
 
 create extension if not exists "uuid-ossp";
@@ -91,3 +89,24 @@ create policy "Authenticated can manage habit_completions"
     on public.habit_completions for all to authenticated using (true) with check (true);
 
 revoke all on public.family_members, public.habits, public.habit_completions from anon;
+
+-- ----------------------------------------------------------------------------
+-- family_reflections: one weekly reflection per week (keyed by Monday's date)
+-- ----------------------------------------------------------------------------
+create table if not exists public.family_reflections (
+    week_start_date date primary key,
+    reflection_text text not null default '',
+    updated_at      timestamptz not null default timezone('utc', now())
+);
+
+alter table public.family_reflections enable row level security;
+
+drop policy if exists "Authenticated can read family_reflections" on public.family_reflections;
+create policy "Authenticated can read family_reflections"
+    on public.family_reflections for select to authenticated using (true);
+
+drop policy if exists "Authenticated can manage family_reflections" on public.family_reflections;
+create policy "Authenticated can manage family_reflections"
+    on public.family_reflections for all to authenticated using (true) with check (true);
+
+revoke all on public.family_reflections from anon;

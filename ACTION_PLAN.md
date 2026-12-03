@@ -24,7 +24,7 @@
 - Habit tables now hold 28 habits (was 21) and 75 completions (was 51). Athena 9, Felix 11, Jimmy 5, Ying 3.
 - Columns, constraints and policies are unchanged. Snapshot of the structure: `supabase/habits_schema.sql`.
 - Allowance tables are unchanged (13 transactions, 0 requests).
-- `family_reflections` is still not in the live project; it is documented in `habits_schema.sql`.
+- `family_reflections` was created in the live project on 2026-11-09 (RLS, signed-in only). It is defined at the end of `habits_schema.sql`.
 
 ## 1. What the live schemas showed
 
