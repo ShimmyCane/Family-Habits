@@ -664,8 +664,10 @@ async function lockFinishedWeeks() {
     weekSnapshots = weekSnapshots.concat(newRows);
 }
 
-// Before a task is deleted, its record for the current week is saved, so the
-// week's score does not change. Returns false if it could not be saved.
+// Before a task is removed (archived or deleted), its record for the current week is
+// saved. When removing, the days already done stay in the week, but the unfinished
+// part of the target is dropped, so removing a task mid-week never lowers the score.
+// Returns false if it could not be saved.
 async function keepTaskThisWeek(habit) {
     if (!habit || !snapshotsLoaded) return true;
     const weekStart = getWeekDates(0)[0].iso;
@@ -678,6 +680,7 @@ async function keepTaskThisWeek(habit) {
         c.habit_id === habit.id && c.completed_date >= weekStart && c.completed_date <= weekEnd
     ).length;
     const row = snapshotRecord(habit.id, weekStart, eff, done);
+    row.target = Math.min(row.target, done);
     const { error } = await _supabase
         .from('week_task_snapshots')
         .upsert([row], { onConflict: 'habit_id,week_start', ignoreDuplicates: true });
@@ -1204,8 +1207,13 @@ async function confirmArchiveHabit() {
     const habitId = habitToDelete.id;
     $('delete-modal').style.display = 'none';
 
-    // Soft delete: move to Task Bank
+    // Soft delete: move to Task Bank. This week's record is kept first, so the
+    // unfinished target does not lower this week's score.
     const habit = allHabits.find(h => h.id === habitId);
+    if (!(await keepTaskThisWeek(habit))) {
+        habitToDelete = null;
+        return;
+    }
     if (habit) habit.is_active = false;
 
     memberHabits = allHabits.filter(h => h.is_active !== false && h.member_name === currentMember);
@@ -1738,6 +1746,11 @@ function buildReelScenes(member) {
         ...rows.filter(r => r.met && !r.breakthrough && r.extra === 0).map(r => ({
             row: r,
             tag: r.habit.type === 'goal' ? '🎯 Goal reached!' : '🧹 Chore target reached!'
+        })),
+        // Effort counts even when the target is not reached: more than last week is a win.
+        ...rows.filter(r => !r.met && r.lastDone !== null && (r.habit.created_at || '').slice(0, 10) < currentStart && r.done > r.lastDone).map(r => ({
+            row: r,
+            tag: `🌱 Growing! Last week ${r.lastDone}, this week ${r.done}. Keep it going!`
         }))
     ].slice(0, 3);
 

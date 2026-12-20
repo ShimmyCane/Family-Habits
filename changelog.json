@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-09",
+  "updated": "2026-12-20",
   "statuses": {
     "live": "Running on the live site or database, and checked.",
     "merged": "On main, but not fully checked. See the to-do list.",
@@ -117,6 +117,27 @@
       "owner": "you",
       "area": "Family Habits",
       "item": "Decide whether Jimmy and Ying need parent overrides for Oct 19 and Oct 26, since their past targets could not be recovered."
+    },
+    {
+      "id": "T19",
+      "priority": "high",
+      "owner": "you",
+      "area": "Family Habits",
+      "item": "Run supabase/week_task_snapshots_migration.sql in the SQL editor (T15 is still open: the table does not exist in the live project as of 2026-12-20). The removal fix in version 1.29 needs it, and so does the week lock."
+    },
+    {
+      "id": "T20",
+      "priority": "medium",
+      "owner": "you",
+      "area": "Family Habits",
+      "item": "Athena's week of Dec 14 now calculates to 108% (39 of 36) after Good Listener's removal was moved to that week. The reflection says 100%. Decide whether to keep a parent override for that week, or leave the calculated figure."
+    },
+    {
+      "id": "T21",
+      "priority": "low",
+      "owner": "you",
+      "area": "Family Habits",
+      "item": "Check the Family Bank link in the header and the Family Habits link in the Allowances header on your phone."
     }
   ],
   "versions": [
@@ -351,6 +372,22 @@
       "title": "Animal avatars",
       "summary": "New family icons: Athena is a puppy 🐶, Jimmy a tiger cub 🐯, Ying a girl calf 🐮🎀 and Felix a boy calf 🐮. Added to the avatar picker too. Database: family_members updated (supabase/animal_avatars.sql).",
       "status": "live"
+    },
+    {
+      "version": "1.29",
+      "date": "2026-12-20",
+      "project": "Family Habits",
+      "title": "Removing a task keeps the week fair",
+      "summary": "Archiving or deleting a task now saves this week's record first, keeping the days already done but dropping the unfinished target, so the score does not drop. Works once the snapshot migration (T19) is run; until then the old behaviour remains. Athena's Good Listener removal was moved to the week of Dec 14 (her score is 39/36, 108%). The celebration reel adds a 'Growing!' highlight for tasks above last week even when the target is missed, and new manners-focused praise lines. Family Bank link added to the header.",
+      "status": "merged"
+    },
+    {
+      "version": "1.30",
+      "date": "2026-12-20",
+      "project": "Allowances",
+      "title": "Link to Family Habits",
+      "summary": "A Family Habits link in the Family Bank header, so each app opens the other in one tap.",
+      "status": "merged"
     }
   ],
   "lessons": [
@@ -358,6 +395,8 @@
     "A seed date that is too early makes tasks count in weeks before they existed. Seed each history row from the date the task really started, and check the result against the creation dates.",
     "Keep history separate from the rows it describes. Deleting a task cascades to its completions, so a deleted task erased its past weeks. A snapshot with no foreign key survives the delete.",
     "Test scoring with the real functions, not copies. A small harness that loads the functions from app.js, with a fake clock and database, caught a wrong start date and a test with the wrong week.",
-    "Database steps that need an answer can stall. The Supabase migration tool timed out with an unanswered question four times, so the schema change was not applied. Run schema changes in the SQL editor, or answer the prompt right away, and check the table exists afterwards."
+    "Database steps that need an answer can stall. The Supabase migration tool timed out with an unanswered question four times, so the schema change was not applied. Run schema changes in the SQL editor, or answer the prompt right away, and check the table exists afterwards.",
+    "Removing a task mid-week counted its unfinished target against the week (Athena's 7-day habit gave a -7). Removal should keep the days already done and drop only the unfinished target. A change that goes through a database step is not live until that step runs, so check the table exists before calling a fix done.",
+    "A fix that depends on an unapplied migration silently does nothing: the app loads with the table missing and skips the new step. Show the missing step in the diagnostics panel, not only in the to-do list."
   ]
 }
