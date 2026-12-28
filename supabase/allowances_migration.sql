@@ -157,12 +157,12 @@ grant execute on function public.approve_allowance_withdrawal(uuid) to authentic
 
 -- ----------------------------------------------------------------------------
 -- 6. Reconciliation (run after the data copy; every row should show match = true)
---    Expected values are the Allowances balances read on 2026-10-23.
+--    Compare the expected values with the balances in the old Allowances app.
 -- ----------------------------------------------------------------------------
 -- select v.member_name, v.expected_balance, v.expected_rows,
 --        b.balance, c.rows,
 --        b.balance = v.expected_balance and c.rows = v.expected_rows as match
--- from (values ('Athena', 6.25::numeric, 7), ('Felix', 5.50::numeric, 6))
+-- from (values ('<kid name>', <old app balance>::numeric, <old app row count>))
 --      as v(member_name, expected_balance, expected_rows)
 -- left join public.allowance_balances b on b.member_name = v.member_name
 -- left join (select member_name, count(*) as rows
