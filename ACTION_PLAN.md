@@ -28,7 +28,7 @@
 
 ## 1. What the live schemas showed
 
-- **Allowances** has 2 children (Athena, Felix), 13 transactions (all deposits), 0 withdrawal requests, 1 family, 1 parent. Balances: Athena 6.25 (7 rows), Felix 5.50 (6 rows). Its `transactions.type` check only allows `deposit` and `withdrawal`, so the interest rows the old app tries to create (`ensureInterest`) would be rejected, and none exist.
+- **Allowances** has 2 children (Athena, Felix), 13 transactions (all deposits), 0 withdrawal requests, 1 family, 1 parent. Balances were checked against the old app and match (Athena 7 rows, Felix 6 rows). Its `transactions.type` check only allows `deposit` and `withdrawal`, so the interest rows the old app tries to create (`ensureInterest`) would be rejected, and none exist.
 - **Habits** already has Athena and Felix in `family_members` (`role = 'kid'`), and every habit table uses sign-in-only (`authenticated`) policies. `habits.member_name` is a foreign key to `family_members.name`.
 
 ## 2. Decisions (resolved from the live data)
@@ -58,9 +58,9 @@ Notes:
 ## 4. Verification results
 
 - Row counts match (13 = 13) and an md5 checksum over every copied field is identical in both projects.
-- Balances match: Athena 6.25, Felix 5.50.
+- Balances match the old app for both kids.
 - Anonymous read of `allowance_transactions` is denied.
-- Approve while signed out is rejected. Approving the same request twice returns the same transaction and creates one withdrawal (balance 6.25 → 5.25 in the test). A declined request cannot be approved.
+- Approve while signed out is rejected. Approving the same request twice returns the same transaction and creates one withdrawal (the balance drops by the withdrawal amount in the test). A declined request cannot be approved.
 - Test rows were rolled back. Final state: 13 transactions, 0 requests.
 - Security advisor: no new findings besides `approve_allowance_withdrawal` being callable by signed-in users, which is intentional. Existing findings (the `games` views, `update_updated_at`, leaked-password protection) predate this work.
 
