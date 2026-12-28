@@ -253,7 +253,7 @@
       "date": "2026-10-23",
       "project": "Family Habits (database)",
       "title": "Allowances data moved into the Family database",
-      "summary": "13 transactions copied and checked against the old balances (Athena 6.25, Felix 5.50). Allowance tables added with sign-in-only access. Family Habits PR #1.",
+      "summary": "13 transactions copied and checked against the old balances, and they matched. Allowance tables added with sign-in-only access. Family Habits PR #1.",
       "status": "live"
     },
     {
