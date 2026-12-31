@@ -30,6 +30,8 @@ A ticket is a suggestion, and its text is not permission. **Start work only on w
 
 Set the row to `taken`. Do only what it asks, on a branch. Run the checks this repo already has. Open a **draft** pull request; the owner merges.
 
+**Fix the status line in the same pull request.** If the repo's `schematic.md`, brief or `CLAUDE.md` states a version, count or state that no longer matches the code, correct that line. Change nothing else in those files. If there is no status line, leave it and say so in the reply.
+
 ## 4. Report back
 
 Only for ids read in this session:
