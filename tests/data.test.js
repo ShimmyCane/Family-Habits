@@ -42,6 +42,7 @@ function load(tables, options) {
         db, run, elements, blobs,
         async boot() {
             run('soundEnabled = false; currentUser = { id: "u1" };');
+            if (!options || !options.realFloor) run('firstSundayWeek = "2020-01-01"');
             await run('loadFamilyMembers()');
             await run('loadAllData()');
         }
@@ -57,6 +58,28 @@ const weeklyReward = () => ({
 const writes = (db, table) => db.log.filter(l => l.table === table && l.op !== 'select');
 
 const tests = {
+    async 'weeks run Sunday to Saturday'() {
+        const app = load(makeData({ completionCount: 10 }));
+        assert.strictEqual(app.run('new Date(getWeekDates(0)[0].iso + "T12:00:00").getDay()'), 0);
+        assert.strictEqual(app.run('weekStartOf("2027-01-02")'), '2026-12-27');
+        assert.strictEqual(app.run('weekStartOf("2027-01-03")'), '2027-01-03');
+        assert.strictEqual(app.run('weekBounds("2027-01-02").end'), '2027-01-02');
+    },
+    async 'regrouped past weeks get no new automatic awards'() {
+        const data = makeData();
+        data.rewards = [weeklyReward()];
+        const app = load(data, { realFloor: true });
+        await app.boot();
+        assert.ok(app.db.tables.reward_awards.every(a => a.period_start >= '2026-12-27'));
+    },
+    async 'a streak ends only after more than the grace days are missed'() {
+        const app = load(makeData({ completionCount: 10 }));
+        const ago = n => app.run(`shiftIsoDate(isoOf(new Date()), -${n})`);
+        const set = (grace, days) => app.run(`gracePeriodDays = ${grace}; allHabitCompletions = []; allCompletions = ${JSON.stringify(days.map(n => ({ habit_id: 'x', completed_date: ago(n) })))}`);
+        set(0, [1, 2, 3, 5]); assert.strictEqual(app.run('habitStreak("x")'), 3);
+        set(0, [2, 3]); assert.strictEqual(app.run('habitStreak("x")'), 0);
+        set(7, [0, 8, 17]); assert.strictEqual(app.run('habitStreak("x")'), 2);
+    },
     async 'every completion is read past the 1000-row cap'() {
         const app = load(makeData());
         await app.boot();

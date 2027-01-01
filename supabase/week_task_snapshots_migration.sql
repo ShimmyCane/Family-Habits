@@ -3,7 +3,7 @@
 -- Target project: twvqvutrcobedvuhnzxq ("Family")
 --
 -- The app writes one row per task per week when the first load happens after
--- 11:30 pm on that week's Sunday. Rows are insert-only (no update or delete
+-- 11:30 pm on that week's Saturday. Rows are insert-only (no update or delete
 -- policy), so a snapshot cannot change afterwards. Deleting a task later does
 -- not remove its history, because there is no foreign key to habits.
 --
@@ -42,7 +42,7 @@ revoke all on public.week_task_snapshots from anon;
 revoke update, delete on public.week_task_snapshots from authenticated;
 
 insert into public.app_table_registry (app, object_name, object_type, access, description, repo) values
-('habits', 'week_task_snapshots', 'table', 'owner', 'Locked record of each task for each week (name, target, done), written after Sunday 11:30 pm. Insert-only; survives task deletion.', 'ShimmyCane/Family-Habits')
+('habits', 'week_task_snapshots', 'table', 'owner', 'Locked record of each task for each week (name, target, done), written after Saturday 11:30 pm. Insert-only; survives task deletion.', 'ShimmyCane/Family-Habits')
 on conflict (app, object_name) do nothing;
 
 -- ----------------------------------------------------------------------------
@@ -57,7 +57,7 @@ on conflict (app, object_name) do nothing;
 with seed as (
     select r.id, r.habit_id,
            greatest(date '2026-10-01',
-                    date_trunc('week', h.created_at at time zone 'America/Los_Angeles')::date + 7) as start_on
+                    date_trunc('week', (h.created_at at time zone 'America/Los_Angeles') + interval '1 day')::date + 6) as start_on
       from public.habit_revisions r
       join public.habits h on h.id = r.habit_id
      where r.valid_from = date '2000-01-01'

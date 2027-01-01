@@ -377,7 +377,13 @@
             display: grid;
             grid-template-columns: repeat(7, 1fr);
             gap: 6px;
-            margin-bottom: 16px;
+            margin-bottom: 10px;
+            /* stays in view while the tasks scroll under it */
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: var(--paper);
+            padding: 8px 19px; /* lines the days up with the tick boxes in the task cards */
         }
 
         .day-col {
@@ -1039,6 +1045,8 @@
         .rewards-filter .btn.active { background: var(--sun); }
         .reward-form-error { color: #900; font-size: 14px; min-height: 18px; margin: 0 0 8px; }
         .reward-field-hint { font-size: 12px; color: #555; margin: 0 0 8px; }
+            .habit-actions-right { flex-wrap: wrap; justify-content: flex-end; }
+        .habit-actions-right .streak-pill { white-space: nowrap; }
     </style>
 </head>
 <body>
@@ -1083,7 +1091,7 @@
                 <label for="login-email">Email</label>
                 <input type="email" id="login-email" required autocomplete="email">
                 <label for="login-password">Password</label>
-                <input type="password" id="login-password" placeholder="Password (hint: our cat)" required autocomplete="current-password">
+                <input type="password" id="login-password" placeholder="Password" required autocomplete="current-password">
                 <button type="submit" id="submit-login-btn" class="btn btn-primary" style="width:100%;margin-top:8px;">🚀 Sign In</button>
             </form>
         </div>
@@ -1150,7 +1158,7 @@
 
             <!-- Week Day Headers -->
             <div class="week-days" id="week-days-header">
-                <!-- Populated via JS: Mon Tue Wed Thu Fri Sat Sun -->
+                <!-- Populated via JS: Sun Mon Tue Wed Thu Fri Sat -->
             </div>
 
             <!-- Chores Section -->
@@ -1309,11 +1317,10 @@
                         <select id="habit-freq">
                             <option value="daily">Daily (7 days / week)</option>
                             <option value="x_days_week">X days per week</option>
-                            <option value="x_days_month">X days per month</option>
                         </select>
 
                         <label for="habit-target">Target Count</label>
-                        <input type="number" id="habit-target" min="1" max="31" value="7" required>
+                        <input type="number" id="habit-target" min="1" max="7" value="7" required>
                     </div>
 
                     <button type="submit" id="task-modal-submit" class="btn btn-primary" style="width:100%;margin-top:12px;">Save Task ✨</button>
@@ -1468,7 +1475,7 @@
                         <input type="checkbox" id="reward-repeatable" checked style="width:auto;margin:0;">
                         Repeats every week (uncheck for one time only)
                     </label>
-                    <p class="reward-field-hint">Periods are weekly, Monday to Sunday.</p>
+                    <p class="reward-field-hint">Periods are weekly, Sunday to Saturday.</p>
 
                     <div style="border:2px solid var(--ink);border-radius:14px;padding:10px;margin:10px 0;background:var(--paper);">
                         <strong style="font-size:14px;text-transform:uppercase;">Requirements (all must be met)</strong>
