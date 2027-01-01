@@ -82,7 +82,9 @@
         const pad = n => String(n).padStart(4, '0');
         const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const names = ['Athena', 'Felix', 'Ying', 'Jimmy'];
-        const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
+        // ticks end where this week starts (Monday before 2027-01-03, Sunday after, as in app.js)
+        const sundays = iso(today) >= '2027-01-03';
+        const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (sundays ? today.getDay() : (today.getDay() + 6) % 7));
         const habits = Array.from({ length: habitCount }, (_, i) => ({
             id: 'h' + pad(i), member_name: names[i % 4], name: 'Task number ' + i + (i === 0 ? ' with a rather long descriptive name to check wrapping' : ''),
             emoji: '🧪', type: 'chore', description: '', target_frequency: 'daily', target_count: 7, is_active: true,
@@ -90,7 +92,7 @@
         }));
         const completions = [];
         for (let back = 1; completions.length < completionCount; back++) {
-            const d = new Date(sunday); d.setDate(sunday.getDate() - back);
+            const d = new Date(weekStart); d.setDate(weekStart.getDate() - back);
             for (const h of habits) {
                 if (completions.length >= completionCount) break;
                 completions.push({ id: 'c' + pad(completions.length), habit_id: h.id, member_name: h.member_name, completed_date: iso(d) });

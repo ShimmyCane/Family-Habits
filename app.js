@@ -247,36 +247,52 @@ async function runDiagnostics() {
 }
 
 // ==============================================================================
-// DATE / WEEK CALCULATION (WEEKS RUN SUNDAY TO SATURDAY)
+// DATE / WEEK CALCULATION
+// Weeks ran Monday to Sunday up to 2026-12-27. The week of 2026-12-28 is a
+// six-day week ending Saturday 2027-01-02. From 2027-01-03 weeks run Sunday to
+// Saturday. A week is named by its first day.
 // ==============================================================================
+const FIRST_SUNDAY_WEEK = '2027-01-03';
+
+function shiftIsoDate(iso, days) {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+}
+
+// First day of the week containing an ISO date.
+function weekStartOf(iso) {
+    const day = new Date(`${iso}T00:00:00Z`).getUTCDay();
+    return shiftIsoDate(iso, -(iso >= FIRST_SUNDAY_WEEK ? day : (day + 6) % 7));
+}
+
+function weekEndOf(weekStart) {
+    const end = shiftIsoDate(weekStart, 6);
+    return weekStart < FIRST_SUNDAY_WEEK && end >= FIRST_SUNDAY_WEEK ? shiftIsoDate(FIRST_SUNDAY_WEEK, -1) : end;
+}
+
+function weekLength(weekStart) {
+    return (Date.parse(weekEndOf(weekStart)) - Date.parse(weekStart)) / 86400000 + 1;
+}
+
 function getWeekDates(offset = 0) {
     const now = new Date();
-    now.setDate(now.getDate() + offset * 7);
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    let start = weekStartOf(today);
+    for (let i = 0; i < offset; i++) start = shiftIsoDate(weekEndOf(start), 1);
+    for (let i = 0; i > offset; i--) start = weekStartOf(shiftIsoDate(start, -1));
 
-    const dayOfWeek = now.getDay();
-    const sunday = new Date(now);
-    sunday.setDate(now.getDate() - dayOfWeek);
-
-    const weekDays = [];
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(sunday);
-        d.setDate(sunday.getDate() + i);
-        const yyyy = d.getFullYear();
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        const isoDate = `${yyyy}-${mm}-${dd}`;
-
-        const todayObj = new Date();
-        const isToday = d.toDateString() === todayObj.toDateString();
-
+    const weekDays = [];
+    for (let i = 0; i < weekLength(start); i++) {
+        const iso = shiftIsoDate(start, i);
+        const [, month, date] = iso.split('-').map(Number);
         weekDays.push({
-            name: dayNames[i],
-            dateNum: d.getDate(),
-            monthNum: d.getMonth() + 1,
-            iso: isoDate,
-            isToday: isToday
+            name: dayNames[new Date(`${iso}T00:00:00Z`).getUTCDay()],
+            dateNum: date,
+            monthNum: month,
+            iso,
+            isToday: iso === today
         });
     }
     return weekDays;
@@ -347,7 +363,7 @@ async function loadAllData() {
     clearError();
     const currentWeek = getWeekDates(weekOffset);
     const startDate = currentWeek[0].iso;
-    const endDate = currentWeek[6].iso;
+    const endDate = currentWeek[currentWeek.length - 1].iso;
 
     try {
         // All habits (active and banked), the dated history of each, the weekly overrides
@@ -498,7 +514,7 @@ function calculateMemberBadges(memberName) {
     const goals = mHabits.filter(h => h.type === 'goal');
     const goalMet = goals.some(g => {
         const count = mCompletions.filter(c => c.habit_id === g.id).length;
-        return count >= (g.target_count || 3);
+        return count >= habitTarget(g, currentWeek.length);
     });
     if (goalMet) {
         badges.push({ icon: '🎯', label: 'Goal Met' });
@@ -509,7 +525,7 @@ function calculateMemberBadges(memberName) {
     if (chores.length > 0) {
         const allChoresMet = chores.every(c => {
             const count = mCompletions.filter(comp => comp.habit_id === c.id).length;
-            return count >= (c.target_count || 7);
+            return count >= habitTarget(c, currentWeek.length);
         });
         if (allChoresMet) {
             badges.push({ icon: '🧹', label: 'Chore Champ' });
@@ -568,20 +584,21 @@ function renderCurrentView() {
 // ------------------------------------------------------------------------------
 // Target for one task. Bonus tickets have no target. Checked explicitly because
 // 0 is falsy, so `target_count || default` would turn a 0 into a 7 or a 3.
-function habitTarget(habit) {
+// A target is never more than the days in the week (this matters in the six-day week).
+function habitTarget(habit, days = 7) {
     if (habit.type === 'bonus') return 0;
-    return habit.target_count || (habit.target_frequency === 'daily' ? 7 : 3);
+    return Math.min(habit.target_count || (habit.target_frequency === 'daily' ? 7 : 3), days);
 }
 
 // ------------------------------------------------------------------------------
 // WEEK HISTORY
 // A change to a task (target, owner, type, archive) is saved as a revision that
-// starts on the Sunday after the change, so past weeks keep their old values.
+// starts with the week after the change, so past weeks keep their old values.
 // A week is scored with the latest revision whose start is on or before that
-// Sunday. A task with no revisions at all uses its current row (fallback).
+// week begins. A task with no revisions at all uses its current row (fallback).
 // ------------------------------------------------------------------------------
 function nextWeekStartIso() {
-    return shiftIsoDate(getWeekDates(0)[0].iso, 7);
+    return shiftIsoDate(weekEndOf(getWeekDates(0)[0].iso), 1);
 }
 
 // The task as it was in force during the week starting on weekStart, or null if
@@ -628,7 +645,7 @@ function weekTasks(memberName, weekStart, doneFor) {
                 emoji: eff.emoji,
                 type: eff.type,
                 target_frequency: eff.target_frequency,
-                target: habitTarget(eff),
+                target: habitTarget(eff, weekLength(weekStart)),
                 done: doneFor(h.id),
                 created_at: h.created_at
             });
@@ -662,15 +679,9 @@ function snapshotRecord(habitId, weekStart, state, done) {
         emoji: state.emoji || '✨',
         type: state.type,
         target_frequency: state.target_frequency,
-        target: state.type === 'bonus' ? 0 : habitTarget(state),
+        target: state.type === 'bonus' ? 0 : habitTarget(state, weekLength(weekStart)),
         done
     };
-}
-
-// Sunday that starts the week containing an ISO date.
-function weekStartOf(iso) {
-    const day = new Date(`${iso}T00:00:00Z`).getUTCDay();
-    return shiftIsoDate(iso, -day);
 }
 
 // Saves the finished weeks that have no snapshot yet. A week is finished once its
@@ -702,8 +713,8 @@ async function lockFinishedWeeks() {
     });
 
     const newRows = [];
-    for (let week = weekStartOf(earliest); week <= thisWeek; week = shiftIsoDate(week, 7)) {
-        const weekEnd = shiftIsoDate(week, 6);
+    for (let week = weekStartOf(earliest); week <= thisWeek; week = shiftIsoDate(weekEndOf(week), 1)) {
+        const weekEnd = weekEndOf(week);
         const [y, m, d] = weekEnd.split('-').map(Number);
         if (now < new Date(y, m - 1, d, 23, 30)) continue; // not finished yet
 
@@ -751,7 +762,7 @@ async function keepTaskThisWeek(habit) {
         .select('id')
         .eq('habit_id', habit.id)
         .gte('completed_date', weekStart)
-        .lte('completed_date', shiftIsoDate(weekStart, 6)));
+        .lte('completed_date', weekEndOf(weekStart)));
     if (tickError) return refuse(tickError.message);
     const done = weekTicks.length;
     const row = snapshotRecord(habit.id, weekStart, eff, done);
@@ -777,7 +788,7 @@ function bonusAllTime(habitId) {
     return live + locked.reduce((n, s) => n + s.done, 0);
 }
 
-// Saves a change to one task. It starts on the next Sunday, so the current week
+// Saves a change to one task. It starts with the next week, so the current week
 // and every past week are unchanged. state holds the task's values after the change.
 async function saveHabitRevision(habitId, state) {
     const row = {
@@ -853,7 +864,7 @@ function memberBonus(memberName) {
 function renderHomeView() {
     const week = getWeekDates(weekOffset);
     const first = week[0];
-    const last = week[6];
+    const last = week[week.length - 1];
     $('home-week-label').textContent = `${first.monthNum}/${first.dateNum} – ${last.monthNum}/${last.dateNum}`;
 
     const container = $('home-summary-grid');
@@ -944,7 +955,7 @@ function renderWeek() {
     headerContainer.innerHTML = '';
 
     const first = week[0];
-    const last = week[6];
+    const last = week[week.length - 1];
     let label = `${first.monthNum}/${first.dateNum} – ${last.monthNum}/${last.dateNum}`;
     if (weekOffset === 0) label = `This Week (${label})`;
     else if (weekOffset === -1) label = `Last Week (${label})`;
@@ -960,6 +971,7 @@ function renderWeek() {
         `;
         headerContainer.appendChild(col);
     });
+    headerContainer.style.gridTemplateColumns = `repeat(${week.length}, 1fr)`;
 }
 
 function renderHabitLists() {
@@ -1006,7 +1018,7 @@ function createHabitCard(habit, week) {
     const weekIsoDates = week.map(d => d.iso);
     const habitCompletionsThisWeek = allCompletions.filter(c => c.habit_id === habit.id && weekIsoDates.includes(c.completed_date));
     const completedCount = habitCompletionsThisWeek.length;
-    const targetCount = habitTarget(habit);
+    const targetCount = habitTarget(habit, week.length);
     const isBonus = habit.type === 'bonus';
     const countPill = isBonus
         ? `<span class="streak-pill">⭐ ${allBonusCompletions.filter(c => c.habit_id === habit.id).length} all time</span>`
@@ -1053,6 +1065,7 @@ function createHabitCard(habit, week) {
     // 7-day check bubble row
     const checkRow = document.createElement('div');
     checkRow.className = 'habit-check-row';
+    checkRow.style.gridTemplateColumns = `repeat(${week.length}, 1fr)`;
 
     week.forEach(day => {
         const isDone = allCompletions.some(c => c.habit_id === habit.id && c.completed_date === day.iso);
@@ -1676,7 +1689,7 @@ async function loadPreviousWeekCompletions() {
         const { data, error } = await readAllRows(() => _supabase
             .from('habit_completions')
             .select('*')
-            .gte('completed_date', shiftIsoDate(currentStart, -7))
+            .gte('completed_date', weekStartOf(shiftIsoDate(currentStart, -1)))
             .lt('completed_date', currentStart));
 
         if (error) {
@@ -1688,12 +1701,6 @@ async function loadPreviousWeekCompletions() {
         console.warn('Network notice loading last week for the meeting:', e);
         return null;
     }
-}
-
-function shiftIsoDate(iso, days) {
-    const d = new Date(`${iso}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + days);
-    return d.toISOString().slice(0, 10);
 }
 
 // Builds the sequence of scenes for one person: intro, tally, up to three highlights, encouragement.
@@ -2045,9 +2052,9 @@ function triggerFridgePrint() {
     playPopTone();
     const week = getWeekDates(weekOffset);
     const first = week[0];
-    const last = week[6];
+    const last = week[week.length - 1];
 
-    $('print-date-range').textContent = `Week of: Sunday ${first.monthNum}/${first.dateNum} to Saturday ${last.monthNum}/${last.dateNum}`;
+    $('print-date-range').textContent = `Week of: ${first.name} ${first.monthNum}/${first.dateNum} to ${last.name} ${last.monthNum}/${last.dateNum}`;
 
     const table = $('print-table-content');
     table.innerHTML = `
@@ -2056,13 +2063,7 @@ function triggerFridgePrint() {
                 <th style="width:30%;">Family Member & Task</th>
                 <th style="width:12%;">Type</th>
                 <th style="width:10%;">Target</th>
-                <th>Sun</th>
-                <th>Mon</th>
-                <th>Tue</th>
-                <th>Wed</th>
-                <th>Thu</th>
-                <th>Fri</th>
-                <th>Sat</th>
+                ${week.map(d => `<th>${d.name}</th>`).join('')}
             </tr>
         </thead>
         <tbody id="print-table-body"></tbody>
@@ -2075,12 +2076,12 @@ function triggerFridgePrint() {
         const mHabits = weekTasks(member.name, printWeekStart, id => allCompletions.filter(c => c.habit_id === id).length);
 
         const mHeader = document.createElement('tr');
-        mHeader.innerHTML = `<td colspan="10" class="print-member-header">${member.avatar} ${member.name} (${member.role})</td>`;
+        mHeader.innerHTML = `<td colspan="${3 + week.length}" class="print-member-header">${member.avatar} ${member.name} (${member.role})</td>`;
         tbody.appendChild(mHeader);
 
         if (mHabits.length === 0) {
             const emptyRow = document.createElement('tr');
-            emptyRow.innerHTML = `<td colspan="10" style="color:#777;padding:6px 12px;font-style:italic;">No active tasks. Check the Task Bank to add some!</td>`;
+            emptyRow.innerHTML = `<td colspan="${3 + week.length}" style="color:#777;padding:6px 12px;font-style:italic;">No active tasks. Check the Task Bank to add some!</td>`;
             tbody.appendChild(emptyRow);
         } else {
             mHabits.forEach(h => {
@@ -2092,13 +2093,7 @@ function triggerFridgePrint() {
                     <td><strong>${h.emoji} ${escapeHtml(h.name)}</strong></td>
                     <td style="text-align:center;">${typeText}</td>
                     <td style="text-align:center;">${targetText}</td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
-                    <td><div class="print-bubble"></div></td>
+                    ${'<td><div class="print-bubble"></div></td>'.repeat(week.length)}
                 `;
                 tbody.appendChild(tr);
             });
@@ -2267,7 +2262,7 @@ async function openArchiveModal() {
     for (let offset = 0; offset >= -5; offset--) {
         const week = getWeekDates(offset);
         const first = week[0];
-        const last = week[6];
+        const last = week[week.length - 1];
         const label = offset === 0 ? 'This Week' : offset === -1 ? 'Last Week' : `${Math.abs(offset)} Weeks Ago`;
         const dateRange = `${first.monthNum}/${first.dateNum} – ${last.monthNum}/${last.dateNum}`;
 

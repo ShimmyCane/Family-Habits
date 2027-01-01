@@ -60,7 +60,7 @@
       "priority": "medium",
       "owner": "you",
       "area": "Family Habits",
-      "item": "Open the home page on the live site and check the member cards. Weeks now run Sunday to Saturday, so past weeks are regrouped."
+      "item": "Open the home page on the live site and check the member cards. This week is six days, Monday to Saturday."
     },
     {
       "id": "T18",
@@ -339,6 +339,14 @@
       "project": "Family Habits",
       "title": "Weeks end on Saturday",
       "summary": "Weeks run Sunday to Saturday. The day row stays on screen while you scroll. Tasks show a streak that follows the grace period setting. On Sunday the progress check looks back at the week just ended. Rewards lock after a week ends. The monthly choice is gone. Database: supabase/week_starts_sunday.sql, then the weekly snapshot table.",
+      "status": "merged"
+    },
+    {
+      "version": "1.32",
+      "date": "2027-01-01",
+      "project": "Family Habits",
+      "title": "This week is six days",
+      "summary": "Past weeks stay Monday to Sunday. This week is Monday to Saturday, with daily targets out of six. From January 3 weeks run Sunday to Saturday.",
       "status": "merged"
     }
   ],

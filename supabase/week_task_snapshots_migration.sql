@@ -13,7 +13,9 @@
 create table if not exists public.week_task_snapshots (
     id          uuid primary key default gen_random_uuid(),
     habit_id    uuid not null,
-    week_start  date not null,
+    week_start  date not null check (
+        (week_start <= date '2026-12-28' and extract(isodow from week_start) = 1)
+        or (week_start >= date '2027-01-03' and extract(isodow from week_start) = 7)),
     member_name text not null,
     name        text not null,
     emoji       text,
@@ -57,7 +59,7 @@ on conflict (app, object_name) do nothing;
 with seed as (
     select r.id, r.habit_id,
            greatest(date '2026-10-01',
-                    date_trunc('week', (h.created_at at time zone 'America/Los_Angeles') + interval '1 day')::date + 6) as start_on
+                    date_trunc('week', h.created_at at time zone 'America/Los_Angeles')::date + 7) as start_on
       from public.habit_revisions r
       join public.habits h on h.id = r.habit_id
      where r.valid_from = date '2000-01-01'

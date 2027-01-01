@@ -42,7 +42,6 @@ function load(tables, options) {
         db, run, elements, blobs,
         async boot() {
             run('soundEnabled = false; currentUser = { id: "u1" };');
-            if (!options || !options.realFloor) run('firstSundayWeek = "2020-01-01"');
             await run('loadFamilyMembers()');
             await run('loadAllData()');
         }
@@ -58,19 +57,15 @@ const weeklyReward = () => ({
 const writes = (db, table) => db.log.filter(l => l.table === table && l.op !== 'select');
 
 const tests = {
-    async 'weeks run Sunday to Saturday'() {
+    async 'weeks change over to Sunday starts after a six-day week'() {
         const app = load(makeData({ completionCount: 10 }));
-        assert.strictEqual(app.run('new Date(getWeekDates(0)[0].iso + "T12:00:00").getDay()'), 0);
-        assert.strictEqual(app.run('weekStartOf("2027-01-02")'), '2026-12-27');
-        assert.strictEqual(app.run('weekStartOf("2027-01-03")'), '2027-01-03');
-        assert.strictEqual(app.run('weekBounds("2027-01-02").end'), '2027-01-02');
-    },
-    async 'regrouped past weeks get no new automatic awards'() {
-        const data = makeData();
-        data.rewards = [weeklyReward()];
-        const app = load(data, { realFloor: true });
-        await app.boot();
-        assert.ok(app.db.tables.reward_awards.every(a => a.period_start >= '2026-12-27'));
+        const week = iso => app.run(`[weekStartOf("${iso}"), weekEndOf(weekStartOf("${iso}"))].join(" ")`);
+        assert.strictEqual(week('2026-12-27'), '2026-12-21 2026-12-27');
+        assert.strictEqual(week('2026-12-28'), '2026-12-28 2027-01-02');
+        assert.strictEqual(week('2027-01-02'), '2026-12-28 2027-01-02');
+        assert.strictEqual(week('2027-01-03'), '2027-01-03 2027-01-09');
+        assert.strictEqual(app.run('habitTarget({ type: "chore", target_count: 7 }, weekLength("2026-12-28"))'), 6);
+        assert.strictEqual(app.run('habitTarget({ type: "goal", target_count: 3 }, 6)'), 3);
     },
     async 'a streak ends only after more than the grace days are missed'() {
         const app = load(makeData({ completionCount: 10 }));
