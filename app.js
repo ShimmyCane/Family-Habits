@@ -32,6 +32,7 @@ let affirmationsData = {
 let currentUser = null;
 let currentView = 'home'; // 'home' | 'member' | 'meeting'
 let currentMember = 'Athena';
+let meetingShowsLastWeek = false; // set when the Sunday check steps back a week
 let weekOffset = 0; // 0 = current week (habits carry over indefinitely to all offsets)
 let familyMembers = [...DEFAULT_MEMBERS];
 let allHabits = []; // all habits (both active and bank/inactive)
@@ -47,7 +48,8 @@ let historyLoaded = false; // habits, their history, overrides and snapshots all
 let membersLoaded = false;
 let currentWeeklyReflection = '';
 let soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
-let gracePeriodDays = parseInt(localStorage.getItem('gracePeriodDays'), 10) || 14;
+let gracePeriodDays = parseInt(localStorage.getItem('gracePeriodDays') ?? '14', 10);
+if (Number.isNaN(gracePeriodDays)) gracePeriodDays = 14; // 0 is a real choice (strict)
 let habitToDelete = null;
 
 // Profile Customization Staging State
@@ -245,24 +247,22 @@ async function runDiagnostics() {
 }
 
 // ==============================================================================
-// DATE / WEEK CALCULATION (SUNDAY NIGHT RESET)
+// DATE / WEEK CALCULATION (WEEKS RUN SUNDAY TO SATURDAY)
 // ==============================================================================
 function getWeekDates(offset = 0) {
     const now = new Date();
     now.setDate(now.getDate() + offset * 7);
 
     const dayOfWeek = now.getDay();
-    const distanceToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + distanceToMonday);
+    const sunday = new Date(now);
+    sunday.setDate(now.getDate() - dayOfWeek);
 
     const weekDays = [];
-    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
     for (let i = 0; i < 7; i++) {
-        const d = new Date(monday);
-        d.setDate(monday.getDate() + i);
+        const d = new Date(sunday);
+        d.setDate(sunday.getDate() + i);
         const yyyy = d.getFullYear();
         const mm = String(d.getMonth() + 1).padStart(2, '0');
         const dd = String(d.getDate()).padStart(2, '0');
@@ -460,6 +460,20 @@ async function loadWeeklyReflection(startDate) {
 // ==============================================================================
 // BADGE & STREAK CALCULATIONS
 // ==============================================================================
+// Ticked days in a task's current run. A run ends when more than gracePeriodDays
+// days in a row are missed; today does not count as missed until it is over.
+function habitStreak(habitId) {
+    const today = isoOf(new Date());
+    const days = [...new Set(allHabitCompletions.concat(allCompletions)
+        .filter(c => c.habit_id === habitId && c.completed_date <= today)
+        .map(c => c.completed_date))].sort().reverse();
+    const missedBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) - 1;
+    if (days.length === 0 || missedBetween(days[0], today) > gracePeriodDays) return 0;
+    let length = 1;
+    while (length < days.length && missedBetween(days[length], days[length - 1]) <= gracePeriodDays) length++;
+    return length;
+}
+
 function calculateMemberBadges(memberName) {
     const badges = [];
     const mHabits = allHabits.filter(h => h.is_active !== false && h.member_name === memberName);
@@ -474,13 +488,10 @@ function calculateMemberBadges(memberName) {
         badges.push({ icon: '🌟', label: 'Starter' });
     }
 
-    // Badge 2: Habit Streaker (3+ days)
-    const has3Streak = mHabits.some(h => {
-        const count = mCompletions.filter(c => c.habit_id === h.id).length;
-        return count >= 3;
-    });
-    if (has3Streak) {
-        badges.push({ icon: '🔥', label: 'Streak 3+' });
+    // Badge 2: longest current streak, from 3 days up
+    const best = Math.max(0, ...mHabits.map(h => habitStreak(h.id)));
+    if (best >= 3) {
+        badges.push({ icon: '🔥', label: `Streak ${best}` });
     }
 
     // Badge 3: Goal Crusher
@@ -514,7 +525,14 @@ function calculateMemberBadges(memberName) {
 function switchView(viewName) {
     currentView = viewName;
     // The reel must not keep playing (with sound) after the meeting is left
-    if (viewName !== 'meeting') clearInterval(reelProgressTimer);
+    if (viewName !== 'meeting') {
+        clearInterval(reelProgressTimer);
+        if (meetingShowsLastWeek) {
+            meetingShowsLastWeek = false;
+            weekOffset = 0;
+            loadAllData();
+        }
+    }
     $('home-view').style.display = viewName === 'home' ? 'block' : 'none';
     $('member-view').style.display = viewName === 'member' ? 'block' : 'none';
     $('meeting-view').style.display = viewName === 'meeting' ? 'block' : 'none';
@@ -558,9 +576,9 @@ function habitTarget(habit) {
 // ------------------------------------------------------------------------------
 // WEEK HISTORY
 // A change to a task (target, owner, type, archive) is saved as a revision that
-// starts on the Monday after the change, so past weeks keep their old values.
+// starts on the Sunday after the change, so past weeks keep their old values.
 // A week is scored with the latest revision whose start is on or before that
-// Monday. A task with no revisions at all uses its current row (fallback).
+// Sunday. A task with no revisions at all uses its current row (fallback).
 // ------------------------------------------------------------------------------
 function nextWeekStartIso() {
     return shiftIsoDate(getWeekDates(0)[0].iso, 7);
@@ -649,14 +667,14 @@ function snapshotRecord(habitId, weekStart, state, done) {
     };
 }
 
-// Monday of the week containing an ISO date.
+// Sunday that starts the week containing an ISO date.
 function weekStartOf(iso) {
     const day = new Date(`${iso}T00:00:00Z`).getUTCDay();
-    return shiftIsoDate(iso, -((day + 6) % 7));
+    return shiftIsoDate(iso, -day);
 }
 
 // Saves the finished weeks that have no snapshot yet. A week is finished once its
-// Sunday 11:30 pm (this device's time) has passed. Runs on load, so a week is
+// Saturday 11:30 pm (this device's time) has passed. Runs on load, so a week is
 // locked the first time the app is opened after that. Records cannot be changed
 // later, so nothing is written unless everything it is built from loaded.
 // Returns false if finished weeks may be left unsaved.
@@ -759,7 +777,7 @@ function bonusAllTime(habitId) {
     return live + locked.reduce((n, s) => n + s.done, 0);
 }
 
-// Saves a change to one task. It starts on the next Monday, so the current week
+// Saves a change to one task. It starts on the next Sunday, so the current week
 // and every past week are unchanged. state holds the task's values after the change.
 async function saveHabitRevision(habitId, state) {
     const row = {
@@ -993,6 +1011,8 @@ function createHabitCard(habit, week) {
     const countPill = isBonus
         ? `<span class="streak-pill">⭐ ${allBonusCompletions.filter(c => c.habit_id === habit.id).length} all time</span>`
         : `<span class="streak-pill">${completedCount}/${targetCount} done</span>`;
+    const streak = habitStreak(habit.id);
+    const streakPill = streak >= 2 ? `<span class="streak-pill" title="Days ticked in this streak">🔥 ${streak}</span>` : '';
 
     // Header info
     const topRow = document.createElement('div');
@@ -1007,6 +1027,7 @@ function createHabitCard(habit, week) {
             </div>
         </div>
         <div class="habit-actions-right">
+            ${streakPill}
             ${countPill}
             <button class="icon-btn edit-habit-btn" title="Edit Task">✏️</button>
             <button class="icon-btn delete-habit-btn" title="Remove to Task Bank">🗑️</button>
@@ -1628,6 +1649,12 @@ async function permanentlyDeleteCatalogTask(task) {
 // VIEW 3: SUNDAY MEETING & CELEBRATION REEL (Round 2, Item 1)
 // ==============================================================================
 async function startSundayMeeting() {
+    // Weeks end on Saturday, so on Sunday the check is about the week that just finished
+    if (weekOffset === 0 && new Date().getDay() === 0) {
+        meetingShowsLastWeek = true;
+        weekOffset = -1;
+        await loadAllData();
+    }
     clearInterval(reelProgressTimer);
     reelIndex = 0;
     reelPaused = false;
@@ -2020,7 +2047,7 @@ function triggerFridgePrint() {
     const first = week[0];
     const last = week[6];
 
-    $('print-date-range').textContent = `Week of: Monday ${first.monthNum}/${first.dateNum} to Sunday ${last.monthNum}/${last.dateNum}`;
+    $('print-date-range').textContent = `Week of: Sunday ${first.monthNum}/${first.dateNum} to Saturday ${last.monthNum}/${last.dateNum}`;
 
     const table = $('print-table-content');
     table.innerHTML = `
@@ -2029,13 +2056,13 @@ function triggerFridgePrint() {
                 <th style="width:30%;">Family Member & Task</th>
                 <th style="width:12%;">Type</th>
                 <th style="width:10%;">Target</th>
+                <th>Sun</th>
                 <th>Mon</th>
                 <th>Tue</th>
                 <th>Wed</th>
                 <th>Thu</th>
                 <th>Fri</th>
                 <th>Sat</th>
-                <th>Sun</th>
             </tr>
         </thead>
         <tbody id="print-table-body"></tbody>
@@ -2498,6 +2525,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     $('grace-period-select').addEventListener('change', () => {
         gracePeriodDays = parseInt($('grace-period-select').value, 10);
         localStorage.setItem('gracePeriodDays', gracePeriodDays);
+        renderCurrentView();
         showToast('🔥 Grace period updated');
     });
 

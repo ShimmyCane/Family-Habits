@@ -5,7 +5,7 @@
 // switchView, currentView, currentUser.
 //
 // Rules:
-//   * Periods are Monday to Sunday. A week counts once its last day has arrived.
+//   * Periods are Sunday to Saturday. A week counts once it has ended.
 //   * A week a reward was met for is written to reward_awards once, then kept.
 //     Voided awards stay in the archive, so they are never written again.
 //   * Allowance amounts are suggestions only. Parents decide how to pay them out.
@@ -40,11 +40,9 @@ function addDaysIso(iso, days) {
     return isoOf(d);
 }
 
-// Monday to Sunday week that contains the given day
+// Sunday to Saturday week that contains the given day
 function weekBounds(iso) {
-    const d = parseIsoLocal(iso);
-    const distanceToMonday = d.getDay() === 0 ? -6 : 1 - d.getDay();
-    const start = addDaysIso(iso, distanceToMonday);
+    const start = addDaysIso(iso, -parseIsoLocal(iso).getDay());
     return { start, end: addDaysIso(start, 6) };
 }
 
@@ -92,7 +90,7 @@ function habitPeriodCount(habitId, start, end) {
 
 // Percent of a member's weekly targets done in the period. Null when they have no tracked tasks.
 // Uses the same week scoring as the home page (task history and parent overrides).
-// The period is one week, starting on its Monday.
+// The period is one week, starting on its Sunday.
 function memberPeriodPercent(memberName, start, end) {
     const score = scoreMemberWeek(memberName, start, habitId => habitPeriodCount(habitId, start, end));
     return score.target > 0 || score.overridden ? score.percent : null;
@@ -157,14 +155,18 @@ function describeRequirement(req) {
     return `${habit.member_name}: ${habit.name}, ${req.min_count}× a week`;
 }
 
-// Weeks whose last day is today or earlier, from the week the reward was published.
+// Weeks ran Monday to Sunday before this date. Earlier weeks were already judged that
+// way, so they get no new automatic awards from being regrouped.
+let firstSundayWeek = '2026-12-27';
+
+// Finished weeks, from the week the reward was published.
 function closedWeeks(reward, todayIso) {
     const weeks = [];
     let cursor = weekBounds(reward.starts_on || todayIso).start;
     while (cursor <= todayIso) {
         const week = weekBounds(cursor);
-        if (week.end > todayIso) break;
-        weeks.push(week);
+        if (week.end >= todayIso) break;
+        if (week.start >= firstSundayWeek) weeks.push(week);
         cursor = addDaysIso(week.end, 1);
     }
     return weeks;

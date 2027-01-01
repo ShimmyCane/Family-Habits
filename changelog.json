@@ -14,20 +14,6 @@
       "item": "Sign in to the Allowances site with a parent account. It uses the same login as the habits app. Check the balances match, then deposit and withdraw once."
     },
     {
-      "id": "T2",
-      "priority": "high",
-      "owner": "you",
-      "area": "Allowances",
-      "item": "The old Allowances Supabase project (kbhlwannygavrnwbebtf) no longer shows in the connected account's project list. Confirm it was backed up and deleted, not just moved."
-    },
-    {
-      "id": "T5",
-      "priority": "medium",
-      "owner": "claude",
-      "area": "Allowances",
-      "item": "Withdrawal requests can only be viewed. Add approve and decline buttons; the approve function already exists and needs an owner or parent role."
-    },
-    {
       "id": "T6",
       "priority": "medium",
       "owner": "you",
@@ -63,25 +49,18 @@
       "item": "Check the Allowances layout on an iPhone after the switch."
     },
     {
-      "id": "T15",
-      "priority": "high",
-      "owner": "you",
-      "area": "Family Habits",
-      "item": "Run supabase/week_task_snapshots_migration.sql in the SQL editor. It was fixed on 2027-01-01 (the earlier copy would have stopped on a duplicate date). First note: it dates each older task from the week after it was added (earliest Oct 2026), so ticks made before that stop counting in past weeks. Until it runs, Delete Forever also erases a task's past weeks."
-    },
-    {
       "id": "T16",
       "priority": "high",
       "owner": "claude",
       "area": "Family Habits",
-      "item": "After T15: check the first lock (finished weeks get one snapshot each), that Athena and Felix's Oct 19 and Oct 26 cards still show 100%, and that Jimmy and Ying's past weeks match what you expect."
+      "item": "Open the home page once so finished weeks are locked, then ask Claude to check the locked weeks against what you expect."
     },
     {
       "id": "T17",
       "priority": "medium",
       "owner": "you",
       "area": "Family Habits",
-      "item": "Open the home page on the live site. The warning 'Could not load week history' should be gone, and the Oct 19 and Oct 26 cards for Athena and Felix should show 100% 'set by parent'."
+      "item": "Open the home page on the live site and check the member cards. Weeks now run Sunday to Saturday, so past weeks are regrouped."
     },
     {
       "id": "T18",
@@ -352,6 +331,14 @@
       "project": "Family Habits",
       "title": "Clean-up: complete reads and safer records",
       "summary": "Long tables are now read in pages, so scores, locked weeks and rewards use every tick (the database returns at most 1000 rows per request). Nothing is locked or awarded when a read fails. The backup holds all data, not just the week on screen. Failed saves now show a message. The reel stops when you leave the meeting. Phone layout fixes. SQL files brought in line with the live database. No database step needed for the app.",
+      "status": "merged"
+    },
+    {
+      "version": "1.31",
+      "date": "2027-01-01",
+      "project": "Family Habits",
+      "title": "Weeks end on Saturday",
+      "summary": "Weeks run Sunday to Saturday. The day row stays on screen while you scroll. Tasks show a streak that follows the grace period setting. On Sunday the progress check looks back at the week just ended. Rewards lock after a week ends. The monthly choice is gone. Database: supabase/week_starts_sunday.sql, then the weekly snapshot table.",
       "status": "merged"
     }
   ],
