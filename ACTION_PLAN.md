@@ -66,9 +66,8 @@ Notes:
 
 ## 5. Remaining work
 
-- [ ] **Merge `Allowances` PR #2** (it points the Allowances app at these tables) after checking the login. This project has one auth user, so the Allowances app signs in with the same email and password as this app. Merging switches the live Allowances site; the old project is untouched, so it can be reverted.
-- [ ] Copy the habit `schema.sql` from ShimmyAI (`03 Projects/Family Habits/supabase/`) into `supabase/`, or regenerate it from the live project.
-- [ ] `index.html` line ~874 still points to the ShimmyAI path for `schema.sql`. Update it once the file is in `supabase/`.
+- [x] **Merge `Allowances` PR #2** (it points the Allowances app at these tables) after checking the login. This project has one auth user, so the Allowances app signs in with the same email and password as this app. Merging switches the live Allowances site; the old project is untouched, so it can be reverted.
+- [x] Habit schema saved as `supabase/habits_schema.sql`, and the Diagnostics hint points to it.
 - [ ] Optional: add the allowance tables to the Supabase Diagnostics panel (`app.js` ~207–225).
 - [ ] After sign-off: drop `legacy_id` columns.
 

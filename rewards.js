@@ -188,12 +188,9 @@ function awardSuggested(award) {
 // DATA: load, then lock in finished weeks
 // ------------------------------------------------------------------------------
 async function loadRewardAwards() {
-    const { data, error } = await _supabase
-        .from('reward_awards')
-        .select('*')
-        .order('earned_on', { ascending: false });
+    const { data, error } = await readAllRows(() => _supabase.from('reward_awards').select('*'));
     if (error) throw error;
-    rewardAwards = data || [];
+    rewardAwards = data.sort(byEarnedDesc);
 }
 
 async function loadRewardData() {
@@ -204,25 +201,28 @@ async function loadRewardData() {
         return;
     }
     try {
-        const { data: compData, error: compError } = await _supabase
+        const { data: compData, error: compError } = await readAllRows(() => _supabase
             .from('habit_completions')
-            .select('habit_id, member_name, completed_date');
+            .select('id, habit_id, member_name, completed_date'));
         if (compError) throw compError;
-        allHabitCompletions = compData || [];
+        allHabitCompletions = compData;
 
-        const { data: rewardData, error: rewardError } = await _supabase
-            .from('rewards')
-            .select('*')
-            .order('created_at', { ascending: true });
+        const { data: rewardData, error: rewardError } = await readAllRows(() => _supabase.from('rewards').select('*'));
         if (rewardError) throw rewardError;
-        rewards = rewardData || [];
+        rewards = rewardData.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
 
         await loadRewardAwards();
-        await syncRewardAwards();
-        await loadRewardAwards();
+        // Awards are judged against targets, overrides and locked weeks, so none are
+        // written unless all of those loaded
+        if (historyLoaded && membersLoaded) {
+            await syncRewardAwards();
+            await loadRewardAwards();
+        }
         rewardsLoadError = '';
     } catch (e) {
-        rewardsLoadError = e.message || String(e);
+        rewardsLoadError = isMissingTable(e)
+            ? 'Rewards are not set up in the database yet. Run <code>supabase/rewards_migration.sql</code> in the Supabase SQL editor.'
+            : 'Could not load rewards: ' + escapeHtml(e.message || String(e));
         console.warn('Rewards not loaded:', rewardsLoadError);
         rewards = [];
         rewardAwards = [];
@@ -278,7 +278,7 @@ function renderHomeRewards() {
         return;
     }
     if (rewardsLoadError) {
-        container.innerHTML = `<div class="card reward-note">Rewards are not set up in the database yet. Run <code>supabase/rewards_migration.sql</code> in the Supabase SQL editor.</div>`;
+        container.innerHTML = `<div class="card reward-note">${rewardsLoadError}</div>`;
         return;
     }
 
@@ -387,7 +387,7 @@ function renderRewardsPage() {
     const list = $('rewards-list');
     if (!list) return;
     if (rewardsLoadError) {
-        list.innerHTML = `<div class="card reward-note">Rewards are not set up in the database yet. Run <code>supabase/rewards_migration.sql</code> in the Supabase SQL editor.</div>`;
+        list.innerHTML = `<div class="card reward-note">${rewardsLoadError}</div>`;
         $('rewards-filter').innerHTML = '';
         $('rewards-timeline').innerHTML = '';
         return;

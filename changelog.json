@@ -18,21 +18,14 @@
       "priority": "high",
       "owner": "you",
       "area": "Allowances",
-      "item": "Back up the old Allowances Supabase project (kbhlwannygavrnwbebtf), then pause or delete it. Its data is already copied and checked."
-    },
-    {
-      "id": "T4",
-      "priority": "medium",
-      "owner": "claude",
-      "area": "Allowances",
-      "item": "The interest rate is still saved in each browser. Move it into the database so both parents share it."
+      "item": "The old Allowances Supabase project (kbhlwannygavrnwbebtf) no longer shows in the connected account's project list. Confirm it was backed up and deleted, not just moved."
     },
     {
       "id": "T5",
       "priority": "medium",
       "owner": "claude",
       "area": "Allowances",
-      "item": "Withdrawal requests can only be viewed. Add approve and decline buttons; the database function already exists."
+      "item": "Withdrawal requests can only be viewed. Add approve and decline buttons; the approve function already exists and needs an owner or parent role."
     },
     {
       "id": "T6",
@@ -42,25 +35,11 @@
       "item": "In Supabase Auth settings, turn on leaked-password protection (currently off)."
     },
     {
-      "id": "T7",
-      "priority": "medium",
-      "owner": "you",
-      "area": "Security",
-      "item": "Supabase flags the games views (active_games_view, all_games_view) as running with their creator's permissions. Check whether that is intended."
-    },
-    {
-      "id": "T8",
-      "priority": "low",
-      "owner": "claude",
-      "area": "Security",
-      "item": "The update_updated_at function has no fixed search path (Supabase advisor warning)."
-    },
-    {
       "id": "T9",
       "priority": "low",
       "owner": "you",
       "area": "Family database",
-      "item": "Register the Moment and StoryTime tables in the table index. You asked for this to wait."
+      "item": "Register the StoryTime tables in the table index. You asked for this to wait."
     },
     {
       "id": "T10",
@@ -84,18 +63,11 @@
       "item": "Check the Allowances layout on an iPhone after the switch."
     },
     {
-      "id": "T14",
-      "priority": "high",
-      "owner": "you",
-      "area": "Family Habits",
-      "item": "Run supabase/rewards_migration.sql in the Family project's SQL editor. Until it runs, the rewards section shows a setup note. It is safe to run more than once."
-    },
-    {
       "id": "T15",
       "priority": "high",
       "owner": "you",
       "area": "Family Habits",
-      "item": "Apply supabase/week_task_snapshots_migration.sql to the Family project (SQL editor, or answer the Supabase prompt). It creates the snapshot table and sets every task's start date to Oct 1, 2026 or the week after it was created. Locking waits for this step."
+      "item": "Run supabase/week_task_snapshots_migration.sql in the SQL editor. It was fixed on 2027-01-01 (the earlier copy would have stopped on a duplicate date). First note: it dates each older task from the week after it was added (earliest Oct 2026), so ticks made before that stop counting in past weeks. Until it runs, Delete Forever also erases a task's past weeks."
     },
     {
       "id": "T16",
@@ -117,6 +89,20 @@
       "owner": "you",
       "area": "Family Habits",
       "item": "Decide whether Jimmy and Ying need parent overrides for Oct 19 and Oct 26, since their past targets could not be recovered."
+    },
+    {
+      "id": "T19",
+      "priority": "medium",
+      "owner": "you",
+      "area": "Allowances",
+      "item": "Run supabase/allowance_interest_skip_zero.sql. Without it, a child with nothing to earn interest on makes the monthly interest fail for every child."
+    },
+    {
+      "id": "T20",
+      "priority": "low",
+      "owner": "you",
+      "area": "Security",
+      "item": "Run supabase/revoke_anon_grants.sql to remove the signed-out table grants that the habits schema already revokes (row security blocks them today)."
     }
   ],
   "versions": [
@@ -359,6 +345,14 @@
       "title": "See more projects",
       "summary": "A link at the bottom of Settings opens the family projects page in a new tab. No database step.",
       "status": "merged"
+    },
+    {
+      "version": "1.30",
+      "date": "2027-01-01",
+      "project": "Family Habits",
+      "title": "Clean-up: complete reads and safer records",
+      "summary": "Long tables are now read in pages, so scores, locked weeks and rewards use every tick (the database returns at most 1000 rows per request). Nothing is locked or awarded when a read fails. The backup holds all data, not just the week on screen. Failed saves now show a message. The reel stops when you leave the meeting. Phone layout fixes. SQL files brought in line with the live database. No database step needed for the app.",
+      "status": "merged"
     }
   ],
   "lessons": [
@@ -366,6 +360,7 @@
     "A seed date that is too early makes tasks count in weeks before they existed. Seed each history row from the date the task really started, and check the result against the creation dates.",
     "Keep history separate from the rows it describes. Deleting a task cascades to its completions, so a deleted task erased its past weeks. A snapshot with no foreign key survives the delete.",
     "Test scoring with the real functions, not copies. A small harness that loads the functions from app.js, with a fake clock and database, caught a wrong start date and a test with the wrong week.",
-    "Database steps that need an answer can stall. The Supabase migration tool timed out with an unanswered question four times, so the schema change was not applied. Run schema changes in the SQL editor, or answer the prompt right away, and check the table exists afterwards."
+    "Database steps that need an answer can stall. The Supabase migration tool timed out with an unanswered question four times, so the schema change was not applied. Run schema changes in the SQL editor, or answer the prompt right away, and check the table exists afterwards.",
+    "The database returns at most 1000 rows per request and says nothing about the rest. Page every read of a table that grows, and write nothing permanent from a read that did not finish."
   ]
 }
