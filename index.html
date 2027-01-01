@@ -1070,7 +1070,7 @@
                 <div class="diag-item"><span>Table: family_reflections</span><span id="diag-reflections">Checking...</span></div>
             </div>
             <div id="diag-sql-hint" style="margin-top:12px;font-size:13px;background:var(--paper);border:2px dashed var(--ink);padding:10px;border-radius:10px;display:none;">
-                💡 <strong>Need to initialize tables?</strong> Open the Supabase dashboard and run the script in <code>03 Projects/Family Habits/supabase/schema.sql</code>.
+                💡 <strong>Need to initialize tables?</strong> Open the Supabase dashboard and run the script in <code>supabase/habits_schema.sql</code>.
             </div>
         </div>
 
@@ -1134,7 +1134,7 @@
                         <div class="badge-chips" id="banner-badges"></div>
                     </div>
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
                     <button id="home-return-btn" class="btn btn-small btn-white">🏠 Home</button>
                     <button id="member-bank-btn" class="btn btn-small btn-white">📁 Bank</button>
                     <button id="add-habit-btn" class="btn btn-small btn-white">➕ Add Task</button>
@@ -1282,10 +1282,10 @@
 
                     <label for="habit-member">Family Member</label>
                     <select id="habit-member">
-                        <option value="Athena">Athena 🦄</option>
-                        <option value="Felix">Felix 🦊</option>
-                        <option value="Ying">Ying 🌸</option>
-                        <option value="Jimmy">Jimmy ☕</option>
+                        <option value="Athena">Athena 🐶</option>
+                        <option value="Felix">Felix 🐮</option>
+                        <option value="Ying">Ying 🐮🎀</option>
+                        <option value="Jimmy">Jimmy 🐯</option>
                     </select>
 
                     <label for="habit-type">Type</label>
@@ -1425,6 +1425,7 @@
                         <button id="settings-diag-btn" class="btn btn-white" style="width:100%;justify-content:flex-start;">🩺 Run Database Diagnostics</button>
                         <button id="settings-changelog-btn" class="btn btn-white" style="width:100%;justify-content:flex-start;">📜 Change Log &amp; To-do</button>
                         <button id="signout-btn" class="btn btn-primary" style="width:100%;">Sign Out</button>
+                        <a href="https://shimmycane.github.io/Index/categories/family.html" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:44px;color:inherit;">See more projects</a>
                     </div>
                 </div>
             </div>

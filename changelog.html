@@ -69,7 +69,8 @@
         .badge.low { background: #e9e9ee; }
         .badge.you { background: var(--sky); }
         .badge.claude { background: #e9e9ee; }
-        .todo { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+        .todo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+        .todo .text, .card .summary { overflow-wrap: anywhere; }
         .todo .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
         .todo .text { margin: 0; }
         .muted { color: var(--grey); font-size: 14px; }

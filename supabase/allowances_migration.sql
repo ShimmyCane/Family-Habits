@@ -7,6 +7,9 @@
 --     public.family_members (role = 'kid'). The ledger links to them by name,
 --     the same way public.habits does (member_name -> family_members.name).
 --   * Access follows the existing habit tables: signed-in users only, no anon.
+--     Approving a withdrawal also needs the owner or parent role.
+--   * The interest rate setting and the monthly interest job are in
+--     allowance_interest_job.sql.
 --   * No family_id / parents tables: this project is single-family.
 --   * legacy_id keeps the row id from the old Allowances project so the copy
 --     can be reconciled. Drop it once the migration is signed off.
@@ -79,54 +82,61 @@ left join public.allowance_transactions t on t.member_name = m.name
 where m.role = 'kid'
 group by m.name;
 
+create index if not exists allowance_withdrawal_requests_member_idx
+    on public.allowance_withdrawal_requests (member_name);
+create index if not exists allowance_withdrawal_requests_tx_idx
+    on public.allowance_withdrawal_requests (approved_transaction_id);
+
 -- ----------------------------------------------------------------------------
 -- 4. Approve a withdrawal atomically
+--    Only a signed-in user whose role is owner or parent may approve.
 --    Calling it twice returns the same transaction id and creates no duplicate.
+--    The two functions are copies of the live definitions (read 2027-01-01).
+--    Roles are rows in family_user_roles, added by hand; none are seeded here.
 -- ----------------------------------------------------------------------------
-create or replace function public.approve_allowance_withdrawal(p_request_id uuid)
-returns uuid
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-    r      public.allowance_withdrawal_requests%rowtype;
-    tx_id  uuid;
+create table if not exists public.family_user_roles (
+    user_id    uuid primary key references auth.users (id) on delete cascade,
+    role       text not null check (role in ('owner', 'parent', 'kid', 'guest')),
+    created_at timestamptz not null default timezone('utc', now())
+);
+
+alter table public.family_user_roles enable row level security;
+
+drop policy if exists "own role is readable" on public.family_user_roles;
+create policy "own role is readable"
+    on public.family_user_roles for select to authenticated using (user_id = auth.uid());
+
+revoke all on public.family_user_roles from anon, authenticated;
+grant select on public.family_user_roles to authenticated;
+
+CREATE OR REPLACE FUNCTION public.family_role()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select role from public.family_user_roles where user_id = auth.uid(); $function$;
+
+CREATE OR REPLACE FUNCTION public.approve_allowance_withdrawal(p_request_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r public.allowance_withdrawal_requests%rowtype; tx_id uuid;
 begin
-    if auth.uid() is null then
-        raise exception 'not signed in';
-    end if;
+  if coalesce(public.family_role(), '') not in ('owner', 'parent') then raise exception 'only an owner or parent can approve a withdrawal'; end if;
+  select * into r from public.allowance_withdrawal_requests where id = p_request_id for update;
+  if not found then raise exception 'withdrawal request % not found', p_request_id; end if;
+  if r.status = 'approved' then return r.approved_transaction_id; end if;
+  if r.status <> 'pending' then raise exception 'withdrawal request is %, cannot approve', r.status; end if;
+  insert into public.allowance_transactions (member_name, type, amount, note) values (r.member_name, 'withdrawal', r.requested_amount, r.purpose) returning id into tx_id;
+  update public.allowance_withdrawal_requests set status = 'approved', approved_transaction_id = tx_id, reviewed_at = timezone('utc', now()) where id = p_request_id;
+  return tx_id;
+end; $function$;
 
-    select * into r
-    from public.allowance_withdrawal_requests
-    where id = p_request_id
-    for update;
-
-    if not found then
-        raise exception 'withdrawal request % not found', p_request_id;
-    end if;
-
-    if r.status = 'approved' then
-        return r.approved_transaction_id;  -- idempotent retry
-    end if;
-
-    if r.status <> 'pending' then
-        raise exception 'withdrawal request is %, cannot approve', r.status;
-    end if;
-
-    insert into public.allowance_transactions (member_name, type, amount, note)
-    values (r.member_name, 'withdrawal', r.requested_amount, r.purpose)
-    returning id into tx_id;
-
-    update public.allowance_withdrawal_requests
-    set status = 'approved',
-        approved_transaction_id = tx_id,
-        reviewed_at = timezone('utc', now())
-    where id = p_request_id;
-
-    return tx_id;
-end;
-$$;
+revoke execute on function public.family_role() from public, anon;
+grant execute on function public.family_role() to authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- 5. Row Level Security (same model as habits / habit_completions)
@@ -153,7 +163,7 @@ revoke all on public.allowance_transactions,
 grant select on public.allowance_balances to authenticated;
 
 revoke execute on function public.approve_allowance_withdrawal(uuid) from public, anon;
-grant execute on function public.approve_allowance_withdrawal(uuid) to authenticated;
+grant execute on function public.approve_allowance_withdrawal(uuid) to authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- 6. Reconciliation (run after the data copy; every row should show match = true)

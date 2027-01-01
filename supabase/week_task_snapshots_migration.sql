@@ -49,11 +49,27 @@ on conflict (app, object_name) do nothing;
 -- Start dates. The first revision of each task was seeded with 2000-01-01, so a
 -- task counted in weeks before it existed. Tracking started on 2026-10-01, so the
 -- earliest start is 2026-10-01, and a task starts the week after it was created.
+-- Where a task already has a change dated on or before that start, the seed row
+-- is dated one day earlier instead: the change still wins from its date, and no
+-- two rows of a task share a date (which would stop the whole script).
 -- Runs once: it only touches rows still on the seed date.
 -- ----------------------------------------------------------------------------
+with seed as (
+    select r.id, r.habit_id,
+           greatest(date '2026-10-01',
+                    date_trunc('week', h.created_at at time zone 'America/Los_Angeles')::date + 7) as start_on
+      from public.habit_revisions r
+      join public.habits h on h.id = r.habit_id
+     where r.valid_from = date '2000-01-01'
+)
 update public.habit_revisions r
-   set valid_from = greatest(date '2026-10-01',
-                             date_trunc('week', h.created_at at time zone 'America/Los_Angeles')::date + 7)
-  from public.habits h
- where h.id = r.habit_id
-   and r.valid_from = date '2000-01-01';
+   set valid_from = case
+           when exists (select 1 from public.habit_revisions x
+                         where x.habit_id = seed.habit_id and x.id <> seed.id
+                           and x.valid_from <= seed.start_on)
+           then (select min(x.valid_from) from public.habit_revisions x
+                  where x.habit_id = seed.habit_id and x.id <> seed.id) - 1
+           else seed.start_on
+       end
+  from seed
+ where r.id = seed.id;

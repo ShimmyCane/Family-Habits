@@ -42,6 +42,9 @@ let habitRevisions = []; // dated history of each habit (see weekTasks)
 let weekOverrides = []; // parent-confirmed weekly percents (see scoreMemberWeek)
 let weekSnapshots = []; // locked per-task records of finished weeks (see lockFinishedWeeks)
 let snapshotsLoaded = false; // true only if the snapshot table loaded, so locking is safe
+let snapshotsMissing = false; // the snapshot table has not been created yet
+let historyLoaded = false; // habits, their history, overrides and snapshots all loaded, so records may be written
+let membersLoaded = false;
 let currentWeeklyReflection = '';
 let soundEnabled = localStorage.getItem('soundEnabled') !== 'false';
 let gracePeriodDays = parseInt(localStorage.getItem('gracePeriodDays'), 10) || 14;
@@ -283,6 +286,7 @@ function getWeekDates(offset = 0) {
 // DATA FETCHING & SYNC
 // ==============================================================================
 async function loadFamilyMembers() {
+    membersLoaded = false;
     try {
         const { data, error } = await _supabase
             .from('family_members')
@@ -294,6 +298,7 @@ async function loadFamilyMembers() {
             familyMembers = DEFAULT_MEMBERS;
         } else if (data && data.length > 0) {
             familyMembers = data;
+            membersLoaded = true;
         } else {
             familyMembers = DEFAULT_MEMBERS;
         }
@@ -303,6 +308,41 @@ async function loadFamilyMembers() {
     }
 }
 
+// Supabase returns at most 1000 rows per request, so a table that keeps growing is
+// read in pages of PAGE_ROWS until a short one. PAGE_ROWS stays below the cap, so a
+// short page always means the end. Tables with an id continue after the last id, which
+// stays correct if rows are added or removed between pages; others need a unique order.
+// buildQuery returns a fresh filtered select (including id when paging by id).
+// Any failed page returns an error and no rows.
+const PAGE_ROWS = 500;
+
+async function readAllRows(buildQuery, orderBy = ['id']) {
+    const byId = orderBy.length === 1 && orderBy[0] === 'id';
+    const rows = [];
+    try {
+        for (;;) {
+            let query = buildQuery();
+            orderBy.forEach(column => { query = query.order(column, { ascending: true }); });
+            if (!byId) query = query.range(rows.length, rows.length + PAGE_ROWS - 1);
+            else {
+                if (rows.length) query = query.gt('id', rows[rows.length - 1].id);
+                query = query.limit(PAGE_ROWS);
+            }
+            const { data, error } = await query;
+            if (error) return { data: null, error };
+            rows.push(...(data || []));
+            if (!data || data.length < PAGE_ROWS) return { data: rows, error: null };
+        }
+    } catch (error) {
+        return { data: null, error };
+    }
+}
+
+function isMissingTable(error) {
+    return !!error && (error.code === '42P01' || error.code === 'PGRST205'
+        || /does not exist|could not find the table/i.test(error.message || ''));
+}
+
 async function loadAllData() {
     clearError();
     const currentWeek = getWeekDates(weekOffset);
@@ -310,67 +350,69 @@ async function loadAllData() {
     const endDate = currentWeek[6].iso;
 
     try {
-        // Load all habits (active and archived/banked)
-        const { data: habitsData, error: habitsError } = await _supabase
-            .from('habits')
-            .select('*')
-            .order('created_at', { ascending: true });
+        // All habits (active and banked), the dated history of each, the weekly overrides
+        // and the locked weeks. They are assigned together so they always match.
+        const [habitResult, revResult, overrideResult, snapResult] = await Promise.all([
+            readAllRows(() => _supabase.from('habits').select('*')),
+            readAllRows(() => _supabase.from('habit_revisions').select('*')),
+            readAllRows(() => _supabase.from('week_overrides').select('*'), ['member_name', 'week_start']),
+            readAllRows(() => _supabase.from('week_task_snapshots').select('*'))
+        ]);
 
-        if (habitsError) {
-            showError('Could not load habits: ' + habitsError.message);
+        if (habitResult.error) {
+            // Signed out, a refused read is expected, so say nothing
+            if (currentUser) showError('Could not load habits: ' + habitResult.error.message);
             allHabits = [];
         } else {
-            allHabits = habitsData || [];
+            allHabits = habitResult.data.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
         }
 
-        // Load the dated history of each habit, and the weekly overrides.
-        // If these cannot load, weeks fall back to each habit's current values.
-        const [revResult, overrideResult, snapResult] = await Promise.all([
-            _supabase.from('habit_revisions').select('*'),
-            _supabase.from('week_overrides').select('*'),
-            _supabase.from('week_task_snapshots').select('*')
-        ]);
+        // If these cannot load, weeks fall back to each habit's current values
         const weekError = revResult.error || overrideResult.error;
         if (weekError) {
             console.warn('Week history not loaded:', weekError.message);
-            showError('Could not load week history. Past weeks may show current targets.');
+            if (currentUser) showError('Could not load week history. Past weeks may show current targets.');
             habitRevisions = [];
             weekOverrides = [];
         } else {
-            habitRevisions = revResult.data || [];
-            weekOverrides = overrideResult.data || [];
+            habitRevisions = revResult.data;
+            weekOverrides = overrideResult.data;
         }
         snapshotsLoaded = !snapResult.error;
-        weekSnapshots = snapshotsLoaded ? (snapResult.data || []) : [];
+        snapshotsMissing = isMissingTable(snapResult.error);
+        weekSnapshots = snapshotsLoaded ? snapResult.data : [];
         if (snapResult.error) console.warn('Weekly snapshots not loaded:', snapResult.error.message);
+        historyLoaded = !habitResult.error && !weekError && (snapshotsLoaded || snapshotsMissing);
 
         // Load completions for the current week
-        const { data: compData, error: compError } = await _supabase
+        const { data: compData, error: compError } = await readAllRows(() => _supabase
             .from('habit_completions')
             .select('*')
             .gte('completed_date', startDate)
-            .lte('completed_date', endDate);
+            .lte('completed_date', endDate));
 
         if (compError) {
             console.warn('Error loading completions:', compError.message);
+            if (currentUser) showError('Could not load this week\'s ticks: ' + compError.message);
             allCompletions = [];
         } else {
-            allCompletions = compData || [];
+            allCompletions = compData;
         }
 
         // Bonus tickets are counted all time, so load their completions without the week filter
         const bonusIds = allHabits.filter(h => h.type === 'bonus').map(h => h.id);
         if (bonusIds.length > 0) {
-            const { data: bonusData, error: bonusError } = await _supabase
+            const { data: bonusData, error: bonusError } = await readAllRows(() => _supabase
                 .from('habit_completions')
                 .select('*')
-                .in('habit_id', bonusIds);
+                .in('habit_id', bonusIds));
 
             if (bonusError) {
                 console.warn('Error loading bonus completions:', bonusError.message);
+                if (currentUser) showError('Could not load bonus tickets: ' + bonusError.message);
                 allBonusCompletions = [];
             } else {
-                allBonusCompletions = bonusData || [];
+                allBonusCompletions = bonusData;
             }
         } else {
             allBonusCompletions = [];
@@ -380,6 +422,7 @@ async function loadAllData() {
 
     } catch (e) {
         showError('Network/DB Exception: ' + e.message);
+        historyLoaded = false;
         allHabits = [];
         allCompletions = [];
         allBonusCompletions = [];
@@ -470,6 +513,8 @@ function calculateMemberBadges(memberName) {
 // ==============================================================================
 function switchView(viewName) {
     currentView = viewName;
+    // The reel must not keep playing (with sound) after the meeting is left
+    if (viewName !== 'meeting') clearInterval(reelProgressTimer);
     $('home-view').style.display = viewName === 'home' ? 'block' : 'none';
     $('member-view').style.display = viewName === 'member' ? 'block' : 'none';
     $('meeting-view').style.display = viewName === 'meeting' ? 'block' : 'none';
@@ -612,20 +657,22 @@ function weekStartOf(iso) {
 
 // Saves the finished weeks that have no snapshot yet. A week is finished once its
 // Sunday 11:30 pm (this device's time) has passed. Runs on load, so a week is
-// locked the first time the app is opened after that.
+// locked the first time the app is opened after that. Records cannot be changed
+// later, so nothing is written unless everything it is built from loaded.
+// Returns false if finished weeks may be left unsaved.
 async function lockFinishedWeeks() {
-    if (!snapshotsLoaded) return;
+    if (!snapshotsLoaded || !historyLoaded) return false;
     const now = new Date();
     const thisWeek = getWeekDates(0)[0].iso;
 
-    const { data: compData, error: compError } = await _supabase
+    const { data: compData, error: compError } = await readAllRows(() => _supabase
         .from('habit_completions')
-        .select('habit_id, completed_date');
+        .select('id, habit_id, completed_date'));
     if (compError) {
         console.warn('Could not load completions to lock weeks:', compError.message);
-        return;
+        return false;
     }
-    const completions = compData || [];
+    const completions = compData;
 
     let earliest = thisWeek;
     allHabits.forEach(h => {
@@ -652,31 +699,43 @@ async function lockFinishedWeeks() {
             newRows.push(snapshotRecord(h.id, week, eff, done));
         });
     }
-    if (newRows.length === 0) return;
+    if (newRows.length === 0) return true;
 
     const { error } = await _supabase
         .from('week_task_snapshots')
         .upsert(newRows, { onConflict: 'habit_id,week_start', ignoreDuplicates: true });
     if (error) {
         showError('Could not lock finished weeks: ' + error.message);
-        return;
+        return false;
     }
     weekSnapshots = weekSnapshots.concat(newRows);
+    return true;
 }
 
-// Before a task is deleted, its record for the current week is saved, so the
-// week's score does not change. Returns false if it could not be saved.
+// Before a task is deleted, its records for finished weeks and the current week are
+// saved, so their scores do not change. Returns false if they could not be saved.
+// Until the snapshot table exists there is nowhere to save them.
 async function keepTaskThisWeek(habit) {
-    if (!habit || !snapshotsLoaded) return true;
+    if (!habit || snapshotsMissing) return true;
+    const refuse = reason => {
+        showError('Not deleted. Could not keep this task\'s past weeks: ' + reason);
+        return false;
+    };
+    if (!(await lockFinishedWeeks())) return refuse('the history is not fully loaded. Reload and try again.');
     const weekStart = getWeekDates(0)[0].iso;
     if (weekSnapshots.some(s => s.habit_id === habit.id && s.week_start === weekStart)) return true;
     const eff = effectiveHabit(habit, weekStart);
     if (!eff || eff.is_active === false) return true;
 
-    const weekEnd = shiftIsoDate(weekStart, 6);
-    const done = allHabitCompletions.filter(c =>
-        c.habit_id === habit.id && c.completed_date >= weekStart && c.completed_date <= weekEnd
-    ).length;
+    // Counted fresh, because the saved record cannot be corrected later
+    const { data: weekTicks, error: tickError } = await readAllRows(() => _supabase
+        .from('habit_completions')
+        .select('id')
+        .eq('habit_id', habit.id)
+        .gte('completed_date', weekStart)
+        .lte('completed_date', shiftIsoDate(weekStart, 6)));
+    if (tickError) return refuse(tickError.message);
+    const done = weekTicks.length;
     const row = snapshotRecord(habit.id, weekStart, eff, done);
     const { error } = await _supabase
         .from('week_task_snapshots')
@@ -1021,7 +1080,8 @@ async function toggleCompletion(habit, dateIso, currentlyDone) {
 
         try {
             const { error } = await _supabase.from('habit_completions').insert([newRecord]);
-            if (error) {
+            // 23505: another device already ticked this day, which is what was wanted
+            if (error && error.code !== '23505') {
                 showError('Could not save completion to cloud: ' + error.message);
                 allCompletions = allCompletions.filter(c => !(c.habit_id === habit.id && c.completed_date === dateIso));
                 allBonusCompletions = allBonusCompletions.filter(c => !(c.habit_id === habit.id && c.completed_date === dateIso));
@@ -1479,25 +1539,20 @@ async function assignTaskFromBank(task, targetMember) {
     );
 
     if (existingInactive) {
-        existingInactive.is_active = true;
-        existingInactive.target_frequency = task.target_frequency;
-        existingInactive.target_count = task.target_count;
-        existingInactive.emoji = task.emoji;
-
+        const patch = {
+            is_active: true,
+            target_frequency: task.target_frequency,
+            target_count: task.target_count,
+            emoji: task.emoji
+        };
         try {
-            await _supabase
-                .from('habits')
-                .update({
-                    is_active: true,
-                    target_frequency: task.target_frequency,
-                    target_count: task.target_count,
-                    emoji: task.emoji
-                })
-                .eq('id', existingInactive.id);
-            await saveHabitRevision(existingInactive.id, { ...existingInactive, is_active: true });
+            const { error } = await _supabase.from('habits').update(patch).eq('id', existingInactive.id);
+            if (error) return showError('Could not add the task: ' + error.message);
         } catch (e) {
-            console.warn('DB error reactivating habit:', e);
+            return showError('Could not add the task: ' + e.message);
         }
+        Object.assign(existingInactive, patch);
+        await saveHabitRevision(existingInactive.id, { ...existingInactive });
     } else {
         const newHabit = {
             member_name: targetMember,
@@ -1515,18 +1570,13 @@ async function assignTaskFromBank(task, targetMember) {
                 .from('habits')
                 .insert([newHabit])
                 .select();
-
-            if (data && data[0]) {
-                allHabits.push(data[0]);
-                await saveHabitRevision(data[0].id, newHabit);
-            } else {
-                newHabit.id = 'local_' + Date.now();
-                allHabits.push(newHabit);
+            if (error || !data || !data[0]) {
+                return showError('Could not add the task: ' + (error ? error.message : 'nothing was saved'));
             }
+            allHabits.push(data[0]);
+            await saveHabitRevision(data[0].id, newHabit);
         } catch (e) {
-            console.warn('DB error inserting assigned habit:', e);
-            newHabit.id = 'local_' + Date.now();
-            allHabits.push(newHabit);
+            return showError('Could not add the task: ' + e.message);
         }
     }
 
@@ -1542,20 +1592,6 @@ async function assignTaskFromBank(task, targetMember) {
 
     // Bank catalog does NOT deplete! Re-render bank with updated popularity & active members
     renderTaskBank(bankFilterQuery);
-}
-
-async function copyTaskFromBank(habitOrTask, targetMember) {
-    // Kept for backward compatibility
-    const taskObj = habitOrTask.key ? habitOrTask : {
-        key: (habitOrTask.name || '').trim().toLowerCase(),
-        name: habitOrTask.name,
-        emoji: habitOrTask.emoji,
-        type: habitOrTask.type,
-        description: habitOrTask.description,
-        target_frequency: habitOrTask.target_frequency,
-        target_count: habitOrTask.target_count
-    };
-    await assignTaskFromBank(taskObj, targetMember);
 }
 
 async function permanentlyDeleteCatalogTask(task) {
@@ -1578,18 +1614,14 @@ async function permanentlyDeleteCatalogTask(task) {
     showToast(`🗑️ "${task.name}" removed from bank`);
 
     try {
-        await _supabase.from('habits').delete().in('id', idsToDelete);
+        const { error } = await _supabase.from('habits').delete().in('id', idsToDelete);
+        if (error) {
+            showError('Failed to delete task: ' + error.message);
+            loadAllData();
+        }
     } catch (e) {
-        console.warn('DB error deleting task from bank:', e);
-        loadAllData();
+        showError('Delete error: ' + e.message);
     }
-}
-
-async function permanentlyDeleteFromBank(habit) {
-    await permanentlyDeleteCatalogTask({
-        name: habit.name,
-        habitIds: [habit.id]
-    });
 }
 
 // ==============================================================================
@@ -1606,7 +1638,7 @@ async function startSundayMeeting() {
     $('comparison-board').style.display = 'none';
 
     reelPreviousCompletions = await loadPreviousWeekCompletions();
-    showNextReel();
+    if (currentView === 'meeting') showNextReel();
 }
 
 // Last week's completions, used to spot goals that were hard last week and hit this week.
@@ -1614,11 +1646,11 @@ async function startSundayMeeting() {
 async function loadPreviousWeekCompletions() {
     const currentStart = getWeekDates(weekOffset)[0].iso;
     try {
-        const { data, error } = await _supabase
+        const { data, error } = await readAllRows(() => _supabase
             .from('habit_completions')
             .select('*')
             .gte('completed_date', shiftIsoDate(currentStart, -7))
-            .lt('completed_date', currentStart);
+            .lt('completed_date', currentStart));
 
         if (error) {
             console.warn('Could not load last week for the meeting:', error.message);
@@ -1972,10 +2004,10 @@ async function handleSaveReflection() {
             });
 
         if (error) {
-            console.warn('DB reflection save notice:', error.message);
+            showError('Reflection saved on this device only: ' + error.message);
         }
     } catch (e) {
-        console.warn('Network notice saving reflection:', e);
+        showError('Reflection saved on this device only: ' + e.message);
     }
 }
 
@@ -2111,12 +2143,13 @@ async function handleSaveProfile() {
         showToast(`✨ ${memName}'s profile updated!`);
 
         try {
-            await _supabase
+            const { error } = await _supabase
                 .from('family_members')
                 .update({ avatar: selectedCustomAvatar, color: selectedCustomColor })
                 .eq('name', memName);
+            if (error) showError('Could not save the profile: ' + error.message);
         } catch (e) {
-            console.warn('Notice saving profile to DB:', e);
+            showError('Could not save the profile: ' + e.message);
         }
     }
 }
@@ -2124,18 +2157,49 @@ async function handleSaveProfile() {
 // ==============================================================================
 // DATA BACKUP (JSON EXPORT)
 // ==============================================================================
-function handleExportJSON() {
+// The screen holds only one week of completions, so the backup reads everything
+// again. Nothing is downloaded unless every read succeeds.
+async function handleExportJSON() {
     playPopTone();
+    if (!currentUser) return showError('Sign in to download a backup.');
+    const tables = [
+        ['habits', ['id']],
+        ['habit_completions', ['id']],
+        ['habit_revisions', ['id']],
+        ['week_overrides', ['member_name', 'week_start']],
+        ['week_task_snapshots', ['id']],
+        ['family_reflections', ['week_start_date']],
+        ['rewards', ['id']],
+        ['reward_awards', ['id']]
+    ];
+    const results = await Promise.all(tables.map(([table, order]) =>
+        readAllRows(() => _supabase.from(table).select('*'), order)));
+    const saved = {};
+    for (let i = 0; i < tables.length; i++) {
+        const { data, error } = results[i];
+        // A table that has not been created yet has nothing to back up
+        if (error && !isMissingTable(error)) {
+            return showError('Backup not downloaded. Could not read ' + tables[i][0] + ': ' + error.message);
+        }
+        saved[tables[i][0]] = data || [];
+    }
+
     const backupData = {
         exportedAt: new Date().toISOString(),
         familyMembers: familyMembers,
-        habits: allHabits,
-        completions: allCompletions,
+        habits: saved.habits,
+        completions: saved.habit_completions,
         currentWeeklyReflection: currentWeeklyReflection,
         settings: {
             gracePeriodDays: gracePeriodDays,
             soundEnabled: soundEnabled
-        }
+        },
+        habitRevisions: saved.habit_revisions,
+        weekOverrides: saved.week_overrides,
+        weekSnapshots: saved.week_task_snapshots,
+        reflections: saved.family_reflections,
+        rewards: saved.rewards,
+        rewardAwards: saved.reward_awards
     };
 
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
@@ -2160,6 +2224,18 @@ async function openArchiveModal() {
     list.innerHTML = '<div style="text-align:center;padding:16px;">Loading archive...</div>';
     $('archive-modal').style.display = 'flex';
 
+    // Reflections saved on any device, with this device's copy as a fallback
+    const saved = new Map();
+    try {
+        const { data } = await _supabase
+            .from('family_reflections')
+            .select('week_start_date, reflection_text')
+            .in('week_start_date', [0, -1, -2, -3, -4, -5].map(offset => getWeekDates(offset)[0].iso));
+        (data || []).forEach(row => saved.set(row.week_start_date, row.reflection_text));
+    } catch (e) {
+        console.warn('Could not load past reflections:', e);
+    }
+
     let html = '';
     for (let offset = 0; offset >= -5; offset--) {
         const week = getWeekDates(offset);
@@ -2168,7 +2244,7 @@ async function openArchiveModal() {
         const label = offset === 0 ? 'This Week' : offset === -1 ? 'Last Week' : `${Math.abs(offset)} Weeks Ago`;
         const dateRange = `${first.monthNum}/${first.dateNum} – ${last.monthNum}/${last.dateNum}`;
 
-        const refText = localStorage.getItem(`reflection_${first.iso}`) || '';
+        const refText = saved.get(first.iso) || localStorage.getItem(`reflection_${first.iso}`) || '';
 
         html += `
             <div class="card" style="margin-bottom:12px;padding:14px;box-shadow:3px 3px 0 var(--ink);">
