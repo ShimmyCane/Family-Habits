@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-09",
+  "updated": "2027-01-01",
   "statuses": {
     "live": "Running on the live site or database, and checked.",
     "merged": "On main, but not fully checked. See the to-do list.",
@@ -351,6 +351,14 @@
       "title": "Animal avatars",
       "summary": "New family icons: Athena is a puppy 🐶, Jimmy a tiger cub 🐯, Ying a girl calf 🐮🎀 and Felix a boy calf 🐮. Added to the avatar picker too. Database: family_members updated (supabase/animal_avatars.sql).",
       "status": "live"
+    },
+    {
+      "version": "1.29",
+      "date": "2027-01-01",
+      "project": "Family Habits",
+      "title": "See more projects",
+      "summary": "A link at the bottom of Settings opens the family projects page in a new tab. No database step.",
+      "status": "merged"
     }
   ],
   "lessons": [
